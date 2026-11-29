@@ -1,0 +1,24 @@
+services:
+  - type: web
+    name: proofsense-api
+    runtime: docker
+    plan: 0.5c-512mb
+    region: ohio
+    rootDir: rag-microservice
+    dockerfilePath: app/Dockerfile
+    dockerContext: .
+    disk:
+      name: proofsense-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: QDRANT_URL
+        value: https://2c15222f-aded-4b18-ad91-4cf046c9cf8a.us-east-1-1.aws.cloud.qdrant.io
+      - key: QDRANT_API_KEY
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: JWT_SECRET_KEY
+        sync: false
+      - key: AUTH_DB_PATH
+        value: /var/data/auth.db

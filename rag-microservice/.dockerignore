@@ -1,0 +1,13 @@
+.venv
+__pycache__
+*.py[cod]
+*.db
+chroma_db
+data
+temp_*
+.git
+.env
+.env.*
+!.env.example
+.streamlit/secrets.toml
+auth.db
