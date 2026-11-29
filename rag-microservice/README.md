@@ -1,93 +1,135 @@
-# RAG Microservice: Document Q&A
+# Codebase Copilot
 
-A document question-answering application that lets users chat with their uploaded documents.
+Codebase Copilot is a retrieval-augmented chat application for exploring GitHub repositories. Sign in, ingest a public repository, then ask questions about its code in natural language. Answers include source citations that identify the indexed file paths.
 
-## Tech stack
-
-- **Groq** for language-model inference.
-- **Qdrant Cloud** for per-user vector collections.
-- **Streamlit** for the user interface.
+The application has a Streamlit frontend and a FastAPI backend. User accounts are stored in SQLite; embeddings and indexed code are stored in Qdrant Cloud.
 
 ## Features
 
-- JWT bearer authentication with one-hour access tokens and SQLite-backed accounts.
-- Qdrant Cloud collections scoped to individual users.
-- PDF, TXT, DOCX, and CSV ingestion with source citations.
-- Authenticated GitHub repository ingestion through a background task.
-- Retrieval-augmented question answering with source citations.
-- Streamlit chat interface and Docker Compose deployment.
-- Local Hugging Face embeddings and Groq-powered language-model responses.
+- Username/password registration and login with one-hour JWT bearer tokens.
+- Per-user Qdrant collections and retrieval filters.
+- Authenticated, background ingestion of public GitHub repositories.
+- Source indexing for `.py`, `.js`, `.jsx`, `.ts`, `.tsx`, `.md`, `.html`, and `.css` files.
+- File-path citations displayed with chat answers.
+- Bright and dark themes, adjustable interface and response font sizes, and quick prompts for explaining code, investigating bugs, and suggesting tests.
+- A document-ingestion API for PDF, TXT, DOCX, and CSV files. The current Streamlit UI focuses on GitHub repository ingestion and does not include a document upload control.
+
+Repository ingestion uses a shallow clone and skips `.git`, `node_modules`, `venv`, `.venv`, `dist`, and `build` directories. The current UI notes that small-to-medium repositories are best suited to the free tier.
+
+## Technology
+
+- **FastAPI** for the authenticated API.
+- **Streamlit** for the chat interface.
+- **LangChain** for retrieval, chunking, and answer generation.
+- **Qdrant Cloud** for vector storage.
+- **Hugging Face `all-MiniLM-L6-v2`** for embeddings.
+- **Groq** for chat completions (`openai/gpt-oss-120b`).
+- **GitPython** for cloning public GitHub repositories.
 
 ## Local setup
 
-Requires Python 3.10+, a [Groq API key](https://console.groq.com/), and Qdrant Cloud credentials.
+Requires Python 3.10+, Git, a [Groq API key](https://console.groq.com/), and a Qdrant Cloud cluster with its URL and API key.
+
+From the repository root, enter the application directory and install dependencies:
 
 ```powershell
 cd rag-microservice
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-$env:GROQ_API_KEY = "your-groq-api-key"
-$env:QDRANT_URL = "https://your-cluster-url"
-$env:QDRANT_API_KEY = "your-qdrant-api-key"
-$env:JWT_SECRET_KEY = (& python -c "import secrets; print(secrets.token_urlsafe(48))")
 ```
 
-In one terminal, start the API:
+Create a local `.env` file in `rag-microservice` with:
+
+```dotenv
+GROQ_API_KEY=your-groq-api-key
+QDRANT_URL=https://your-qdrant-cluster-url
+QDRANT_API_KEY=your-qdrant-api-key
+JWT_SECRET_KEY=replace-with-a-random-secret-at-least-32-characters-long
+```
+
+Keep `.env` private; it is excluded from Git. Generate a strong JWT secret, for example:
+
+```powershell
+python -c "import secrets; print(secrets.token_urlsafe(48))"
+```
+
+Start the backend and frontend in separate terminals from the `rag-microservice` directory:
 
 ```powershell
 uvicorn app.main:app --reload
 ```
 
-In another terminal, start the chat UI:
-
 ```powershell
 streamlit run frontend.py
 ```
 
-Open `http://localhost:8501`. Choose **Create account** to register; the same credentials can be used to log in later. Use `BACKEND_URL` (or the legacy `API_URL`) to point the UI at a non-local API (default `http://localhost:8000`).
+Open `http://localhost:8501`. Choose **Create account** to register, then log in. The sidebar is shown after login. Use its **Ingest Repository** control to submit a public GitHub URL. The API accepts the job in the background; wait for indexing to finish before asking repository questions.
 
-The API is also available at `http://localhost:8000/docs`. `POST /register` (`/auth/register`) and `POST /login` (`/auth/login`) accept JSON `{ "username": "...", "password": "..." }` and return a bearer token. Authenticated requests to `POST /ingest`, `POST /ingest_repo`, and `POST /query` require `Authorization: Bearer <token>`. Repository ingestion accepts `{ "repo_url": "https://github.com/owner/repository" }` and returns `202 Accepted` while indexing runs in the background. Query requests use `{ "question": "..." }` and return an answer with source citations.
-
-Set `JWT_SECRET_KEY` to a random secret of at least 32 characters. Do not use a development secret in production. Account data defaults to `auth.db`; override its location with `AUTH_DB_PATH`.
-
-## Managed Qdrant Cloud
-
-Create a cluster in [Qdrant Cloud](https://cloud.qdrant.io/) and set its URL and API key in the environment:
-
-```dotenv
-QDRANT_URL=https://2c15222f-aded-4b18-ad91-4cf046c9cf8a.us-east-1-1.aws.cloud.qdrant.io
-QDRANT_API_KEY=your-qdrant-api-key
-```
-
-Restart the API after changing these settings. The application creates a collection named `user_{user_id}_docs` for each user on first use, using the configured embedding dimensions, cosine distance, and a payload index for user namespace filtering. All API replicas must use the same Qdrant cluster, embedding model, collection naming convention, and `JWT_SECRET_KEY`. Existing Chroma data or data in an older shared Qdrant collection is not migrated automatically; re-ingest the source documents.
-
-Qdrant provides shared vector storage, but the current account store is SQLite. For multiple API replicas to share user accounts as well, move accounts to a shared database such as PostgreSQL.
-
-## Cloud deployment
-
-The root `render.yaml` defines the backend as a Render Blueprint, sets the Docker build context to `rag-microservice`, uses `app/Dockerfile`, and attaches a persistent disk at `/var/data`. Create the Blueprint from the repository. Enter `QDRANT_API_KEY`, `GROQ_API_KEY`, and `JWT_SECRET_KEY` in Render when prompted; these secrets are intentionally not stored in the repository. The Qdrant URL and database path are configured by the Blueprint.
-
-Keep API keys and JWT secrets in Render's environment settings, never in source control. Re-ingest documents after moving from Chroma; existing local vectors are not copied to Qdrant.
-
-Deploy the Streamlit frontend repository ([Rag-Microservice-Frontend-](https://github.com/yashbroyadav2506-commits/Rag-Microservice-Frontend-)) separately to Streamlit Community Cloud, selecting `frontend.py` as the app file. In the app's **Settings → Secrets**, set:
+The frontend uses `http://localhost:8000` by default. To connect it to another backend, set `BACKEND_URL` in the Streamlit environment or secrets. `API_URL` is also supported for compatibility. For Streamlit secrets, use:
 
 ```toml
-BACKEND_URL = "https://<your-render-service>.onrender.com"
+BACKEND_URL = "https://your-api.example.com"
 ```
 
-The frontend also accepts `BACKEND_URL` as an environment variable and continues to support `API_URL` for existing deployments. Use the Render service's public HTTPS URL with no trailing slash.
+## API
+
+The interactive API documentation is available at `http://localhost:8000/docs`.
+
+| Endpoint | Authentication | Description |
+| --- | --- | --- |
+| `POST /register` or `POST /auth/register` | No | Create an account and return a bearer token. |
+| `POST /login` or `POST /auth/login` | No | Log in and return a bearer token. |
+| `POST /ingest_repo` | Bearer token | Start indexing a GitHub repository. Returns `202 Accepted`. |
+| `POST /ingest` | Bearer token | Upload and index a PDF, TXT, DOCX, or CSV document. |
+| `POST /query` | Bearer token | Answer a question using the signed-in user's indexed content. |
+
+Repository ingestion request:
+
+```json
+{
+  "repo_url": "https://github.com/owner/repository"
+}
+```
+
+Question request:
+
+```json
+{
+  "question": "Where is the application configured?"
+}
+```
+
+Successful query responses contain an `answer` string and a `sources` list. Repository sources are file paths relative to the repository root. All ingestion and query endpoints require `Authorization: Bearer <access-token>`.
+
+## Configuration and storage
+
+| Variable | Required | Purpose |
+| --- | --- | --- |
+| `GROQ_API_KEY` | Yes | Authenticates model requests to Groq. |
+| `QDRANT_URL` | Yes | Qdrant Cloud cluster URL. |
+| `QDRANT_API_KEY` | Yes | Authenticates with Qdrant Cloud. |
+| `JWT_SECRET_KEY` | Yes | Signs access tokens; must contain at least 32 characters. |
+| `AUTH_DB_PATH` | No | SQLite account database path; defaults to `auth.db` in the working directory. |
+| `BACKEND_URL` | No | API base URL used by the Streamlit frontend; defaults to `http://localhost:8000`. |
+| `API_URL` | No | Legacy alias for `BACKEND_URL`. |
+
+On first use, the API creates a Qdrant collection named `user_{user_id}_docs` for each account. Retrieved documents are filtered by owner ID. Repository chunks include file-path and language metadata. The current retriever uses the three most relevant chunks for each answer.
+
+SQLite account data is local to the API instance. Use persistent storage in hosted environments. Existing vectors in Chroma or older Qdrant collections are not migrated automatically; re-ingest the source repositories and documents.
 
 ## Docker Compose
 
-Set `JWT_SECRET_KEY` and `GROQ_API_KEY` in the shell or a `.env` file, then run:
+From `rag-microservice`, provide `GROQ_API_KEY`, `QDRANT_URL`, `QDRANT_API_KEY`, and `JWT_SECRET_KEY` in the environment or a local `.env` file, then run:
 
 ```powershell
 docker compose up --build
 ```
 
-The API is available at `http://localhost:8000` and the UI at `http://localhost:8501`. Docker stores account data in the local `data` directory; vector data is stored in the configured Qdrant Cloud collections.
+The API is available at `http://localhost:8000`; the Streamlit UI is at `http://localhost:8501`. Compose persists SQLite data under `rag-microservice/data` and uses the configured Qdrant Cloud collections for vectors.
 
-## Document namespaces
+## Cloud deployment
 
-Uploaded chunks are tagged with the authenticated user's immutable ID and stored in that user's Qdrant collection. Retrieval also filters by the owner ID. Documents already present in ChromaDB or an older shared Qdrant collection are not automatically copied; re-ingest the source documents.
+The repository-root [`render.yaml`](../render.yaml) defines the Render Blueprint for the API, uses `rag-microservice/app/Dockerfile`, and mounts a persistent disk at `/var/data`. Create a Blueprint from the repository and provide `QDRANT_API_KEY`, `GROQ_API_KEY`, and `JWT_SECRET_KEY` through Render's secret environment-variable prompts. Do not commit credentials.
+
+Deploy the Streamlit app separately to Streamlit Community Cloud using `rag-microservice/frontend.py` as the app file. Set `BACKEND_URL` in the app's **Settings → Secrets** to the public HTTPS URL of the Render API, without a trailing slash.
